@@ -1,5 +1,252 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10121b"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><title>КРУГ</title><style>*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#343b58,#10121b 65%);color:#fff;font:16px -apple-system,BlinkMacSystemFont,sans-serif;min-height:100dvh}main{max-width:620px;margin:auto;padding: max(24px,env(safe-area-inset-top)) 18px 24px}h1{letter-spacing:.18em}section{background:#ffffff10;border:1px solid #ffffff25;border-radius:26px;padding:18px;margin:12px 0;backdrop-filter:blur(20px)}input,button{font:inherit;color:inherit;background:#ffffff15;border:1px solid #ffffff25;border-radius:16px;padding:13px;margin:5px 0}input{width:100%}button{cursor:pointer}button.primary,.chat{width:100%;background:#555d99}.row{display:flex;gap:8px;align-items:center}.row input{flex:1;min-width:0}small{color:#bfc3d6}#messages{height:50dvh;overflow:auto;display:flex;flex-direction:column;gap:8px}.bubble{max-width:85%;align-self:flex-start;background:#ffffff18;border-radius:18px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:flex-end;background:#50569a}[hidden]{display:none!important}label{display:block}label input{width:auto}#status{color:#ffb6b6}</style></head><body><main><h1>КРУГ</h1><small>Твои люди. Твоё пространство.</small><p id="status" role="status"></p><section id="login"><h2>Вход</h2><form id="auth"><input id="phone" type="tel" autocomplete="username" placeholder="+7 999 123 45 67" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button class="primary">Войти</button></form></section><section id="setup" hidden><h2>Твой профиль</h2><form id="profileForm"><input id="username" maxlength="40" placeholder="Имя пользователя" required><button class="primary">Сохранить</button></form></section><div id="home" hidden><div class="row"><h2 style="flex:1">Чаты</h2><button id="refresh">↻</button><button id="logout">Выйти</button></div><button class="primary" id="newChat">＋ Новый чат</button><section id="creator" hidden><form id="createForm"><input id="chatName" maxlength="100" placeholder="Название чата" required><input id="search" placeholder="Поиск людей"><div id="people"></div><button class="primary">Создать</button></form></section><div id="chats"></div></div><section id="conversation" hidden><div class="row"><button id="back">‹</button><h2 id="chatTitle"></h2></div><div id="messages"></div><form id="send" class="row"><input id="content" maxlength="10000" placeholder="Сообщение" required><button>↑</button></form></section></main><script type="module">
-import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-const db=createClient('https://yrmhtymygjkewrtuozye.supabase.co','sb_publishable_nWbKIdq50uT61n1jhRgdCA_i1IR_OFT');const $=id=>document.getElementById(id);let user,active,channel,timer,profiles=[],chosen=new Set();const show=id=>{for(const x of ['login','setup','home','conversation'])$(x).hidden=x!==id};const status=e=>$('status').textContent=e?.message||String(e||'');const run=fn=>async e=>{e?.preventDefault();status('');try{await fn()}catch(err){status(err)}};const check=r=>{if(r.error)throw r.error;return r.data};async function leave(){active=null;clearInterval(timer);if(channel){await db.removeChannel(channel);channel=null}}async function start(){await leave();user=check(await db.auth.getSession()).session?.user;if(!user){show('login');return}const p=check(await db.from('profiles').select('id').eq('id',user.id).maybeSingle());show(p?'home':'setup');if(p)await chats()}
-$('auth').onsubmit=run(async()=>{let n=$('phone').value.replace(/\D/g,'');if(n.length===10)n='7'+n;if(n.length===11&&n[0]==='8')n='7'+n.slice(1);if(!/^7\d{10}$/.test(n))throw Error('Введите российский номер');check(await db.auth.signInWithPassword({email:n+'@krug.example',password:$('password').value}));$('password').value='';await start()});$('profileForm').onsubmit=run(async()=>{const name=$('username').value.trim();if(!name)throw Error('Введите имя');check(await db.from('profiles').insert({id:user.id,username:name}));await start()});$('logout').onclick=run(async()=>{await leave();check(await db.auth.signOut());$('messages').replaceChildren();show('login')});async function chats(){const rows=check(await db.from('chats').select('id,name').order('created_at',{ascending:false}));$('chats').replaceChildren();if(!rows.length)$('chats').textContent='Пока нет чатов';for(const c of rows){const b=document.createElement('button');b.className='chat';b.textContent=c.name;b.onclick=run(()=>openChat(c));$('chats').append(b)}}$('refresh').onclick=run(chats);function people(){$('people').replaceChildren();for(const p of profiles.filter(p=>p.username.toLowerCase().includes($('search').value.toLowerCase()))){const l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.checked=chosen.has(p.id);i.onchange=()=>i.checked?chosen.add(p.id):chosen.delete(p.id);l.append(i,document.createTextNode(' '+p.username));$('people').append(l)}}$('newChat').onclick=run(async()=>{$('creator').hidden=!$('creator').hidden;if(!$('creator').hidden){profiles=check(await db.from('profiles').select('id,username').neq('id',user.id));chosen.clear();people()}});$('search').oninput=people;$('createForm').onsubmit=run(async()=>{check(await db.rpc('create_chat',{chat_name:$('chatName').value,member_ids:[...chosen]}));$('creator').hidden=true;$('createForm').reset();await chats()});async function load(id){const rows=check(await db.from('messages').select('id,sender_id,content,created_at').eq('chat_id',id).order('created_at',{ascending:false}).limit(100));const names=check(await db.from('profiles').select('id,username'));if(active!==id)return;const map=new Map(names.map(p=>[p.id,p.username]));const el=$('messages');el.replaceChildren();for(const m of rows.reverse()){const b=document.createElement('div');b.className='bubble'+(m.sender_id===user.id?' mine':'');const s=document.createElement('small');s.textContent=(map.get(m.sender_id)||'Участник')+' · '+new Date(m.created_at).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'});const t=document.createElement('div');t.textContent=m.content;b.append(s,t);el.append(b)}el.scrollTop=el.scrollHeight}async function openChat(c){await leave();active=c.id;$('messages').replaceChildren();$('chatTitle').textContent=c.name;show('conversation');channel=db.channel('chat-'+c.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'chat_id=eq.'+c.id},()=>load(c.id).catch(status)).subscribe();await load(c.id);timer=setInterval(()=>load(c.id).catch(status),10000)}$('back').onclick=run(async()=>{await leave();show('home');await chats()});$('send').onsubmit=run(async()=>{const id=active,t=$('content').value.trim();if(!t||!id)return;const b=$('send').querySelector('button');b.disabled=true;try{check(await db.from('messages').insert({chat_id:id,sender_id:user.id,content:t}));$('content').value='';await load(id)}finally{b.disabled=false}});start().catch(status);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
-</script></body></html>
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ededed">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <meta name="color-scheme" content="light dark">
+  <title>КРУГ — семейный мессенджер</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --outer: #e7e7e7; --outer-light: #fbfbfb; --surface: #ededed; --edge: #fff;
+      --ink: #171717; --muted: #565656; --pane: rgba(255,255,255,.55);
+      --line: rgba(0,0,0,.13); --light: rgba(255,255,255,.86); --shadow: rgba(0,0,0,.16);
+      --orbit: rgba(0,0,0,.12); --avatar: #dedede; --outgoing: #242424; --out-ink: #fff;
+      --out-meta: #d7d7d7; --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --outer: #121212; --outer-light: #282828; --surface: #191919; --edge: #404040;
+      --ink: #f5f5f5; --muted: #b7b7b7; --pane: rgba(56,56,56,.74);
+      --line: rgba(255,255,255,.14); --light: rgba(255,255,255,.17); --shadow: rgba(0,0,0,.42);
+      --orbit: rgba(255,255,255,.12); --avatar: #343434; --outgoing: #ededed; --out-ink: #151515;
+      --out-meta: #4a4a4a;
+    }
+    * { box-sizing: border-box }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-width: 280px; color: var(--ink); background: var(--outer); font: 16px/1.35 var(--font); }
+    button, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, textarea:focus-visible, .messages:focus-visible {
+      outline: 2px solid currentColor; outline-offset: 3px;
+    }
+    .stage {
+      min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 400px);
+      gap: clamp(36px, 8vw, 124px); align-items: center; justify-content: center;
+      padding: 38px; background: radial-gradient(ellipse at 38% 36%, var(--outer-light), transparent 68%);
+    }
+    .intro { padding-bottom: 36px; }
+    .mark { position: relative; display: inline-block; width: 52px; height: 32px; }
+    .mark::before, .mark::after {
+      content: ""; position: absolute; width: 30px; height: 30px; border: 1.5px solid currentColor; border-radius: 50%;
+    }
+    .mark::after { left: 18px; }
+    h1 { font-size: clamp(72px, 10vw, 132px); letter-spacing: -.105em; line-height: .96; margin: 22px 0 15px -.075em; font-weight: 720; }
+    .intro p { color: var(--muted); font-size: 19px; margin: 0 0 30px; }
+    .themes { display: inline-flex; gap: 3px; padding: 4px; border: 1px solid var(--line); border-radius: 40px; }
+    .themes button { min-height: 44px; padding: 0 15px; border: 0; border-radius: 40px; background: transparent; }
+    .themes button[aria-pressed="true"] { background: var(--outgoing); color: var(--out-ink); }
+    .phone {
+      width: 100%; height: min(748px, calc(100dvh - 76px)); min-height: 560px; position: relative; isolation: isolate;
+      display: grid; grid-template-rows: auto auto minmax(0, 1fr);
+      border-radius: 43px; border: 1px solid var(--edge); overflow: hidden;
+      background: var(--surface); box-shadow: 0 26px 72px -22px var(--shadow), 0 0 0 1px var(--line);
+    }
+    .phone::before {
+      content: ""; z-index: -1; position: absolute; inset: 0;
+      background: radial-gradient(ellipse at 100% 34%, var(--outer-light), transparent 65%),
+        repeating-radial-gradient(circle at 119% 55%, transparent 0 45px, var(--orbit) 46px, transparent 47px 76px);
+      pointer-events: none;
+    }
+    .glass {
+      background: var(--pane); border: 1px solid var(--light);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 5px 22px -11px var(--shadow), inset 0 1px var(--light);
+    }
+    header {
+      margin: 15px 14px 0; min-height: 72px; border-radius: 24px; padding: 9px;
+      display: flex; align-items: center; gap: 10px; z-index: 2;
+    }
+    .identity { flex: 1; min-width: 0; }
+    .list-icon { border-color: var(--light); }
+    .list-icon .mark { transform: scale(.51); transform-origin: center; margin-left: -9px; }
+    .list-heading { letter-spacing: -.06em; font-size: 25px; }
+    .back::before {
+      content: ""; width: 10px; height: 10px; margin-left: 4px;
+      border: solid currentColor; border-width: 0 0 1.8px 1.8px; transform: rotate(45deg);
+    }
+    .inbox { overflow: auto; overscroll-behavior: contain; padding: 18px 14px; }
+    .chat-list { list-style: none; padding: 0; margin: 0; }
+    .chat-list li + li { margin-top: 6px; }
+    .chat-row {
+      width: 100%; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto;
+      gap: 12px; align-items: center; min-height: 75px; padding: 12px;
+      border: 1px solid transparent; border-radius: 22px; background: transparent; text-align: left;
+    }
+    .chat-row:hover { background: var(--pane); }
+    .chat-row:active { transform: scale(.985); }
+    .chat-row.glass { background: var(--pane); border-color: var(--light); }
+    .chat-avatar {
+      display: grid; place-items: center; width: 48px; height: 48px; border-radius: 17px;
+      border: 1px solid var(--light); background: var(--avatar); box-shadow: inset 0 1px var(--light);
+      font-size: 16px; font-weight: 650;
+    }
+    .chat-avatar.family { background: var(--outgoing); color: var(--out-ink); }
+    .chat-avatar .mark { transform: scale(.55); margin-left: -4px; }
+    .chat-copy { min-width: 0; }
+    .chat-copy strong { display: block; font-size: 16px; font-weight: 660; }
+    .chat-preview { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .chat-preview, .chat-time { color: var(--muted); font-size: 13px; }
+    .chat-time { align-self: start; padding-top: 3px; white-space: nowrap; font-size: 11px; }
+    .inbox .sample { margin: 18px 0 6px; }
+    h2 { font-size: 19px; letter-spacing: -.035em; margin: 0; }
+    .identity p { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+    .round {
+      display: grid; place-items: center; padding: 0; width: 45px; height: 45px; flex: 0 0 45px;
+      border-radius: 50%; border: 1px solid var(--line); background: transparent;
+    }
+    .members .mark { transform: scale(.51); transform-origin: center; margin-left: -9px; }
+    header .list-icon, header .members { overflow: hidden; }
+    .theme-icon { position: relative; }
+    .theme-icon::before {
+      content: ""; width: 17px; height: 17px; border-radius: 50%;
+      border: 1.5px solid currentColor; background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+    }
+    .messages { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 20px 17px; }
+    .history { display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
+    .sample { color: var(--muted); text-align: center; font-size: 12px; margin: 0 0 2px; }
+    .message { display: flex; gap: 8px; align-items: flex-end; }
+    .message.mine { justify-content: flex-end; }
+    .avatar {
+      display: grid; place-items: center; background: var(--avatar); border: 1px solid var(--line);
+      border-radius: 50%; height: 31px; width: 31px; flex: 0 0 31px; font-size: 12px; font-weight: 650;
+    }
+    .bubble { max-width: 81%; padding: 9px 13px; border-radius: 20px 20px 20px 7px; overflow-wrap: anywhere; }
+    .name { color: var(--muted); font-size: 12px; font-weight: 650; display: block; margin-bottom: 2px; }
+    .bubble p { font-size: 15px; margin: 0; white-space: pre-wrap; }
+    .bubble time { font-size: 11px; display: block; text-align: right; color: var(--muted); margin-top: 2px; }
+    .mine .bubble {
+      background: var(--outgoing); color: var(--out-ink); border: 1px solid var(--line);
+      border-radius: 20px 20px 7px 20px;
+    }
+    .mine .bubble time { color: var(--out-meta); }
+    .composer {
+      display: flex; align-items: flex-end; gap: 7px; margin: 0 14px 14px;
+      padding: 6px; border-radius: 28px;
+    }
+    textarea {
+      width: 100%; min-width: 0; min-height: 45px; max-height: 112px; resize: none; line-height: 21px;
+      padding: 12px 9px; border: none; border-radius: 19px; background: transparent;
+    }
+    textarea::placeholder { color: var(--muted); opacity: 1; }
+    .send { background: var(--outgoing); color: var(--out-ink); border-color: transparent; }
+    .send:disabled { background: transparent; color: var(--muted); border-color: var(--line); cursor: default; }
+    .arrow { position: relative; display: block; width: 16px; height: 19px; }
+    .arrow::before { content: ""; position: absolute; width: 8px; height: 8px; left: 3px; top: 2px; border: solid currentColor; border-width: 2px 0 0 2px; transform: rotate(45deg); }
+    .arrow::after { content: ""; position: absolute; width: 2px; height: 15px; left: 7px; top: 3px; background: currentColor; }
+    .body { min-height: 0; display: grid; }
+    .body > section { min-height: 0; }
+    #conversation { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+    .messages { display: flex; flex-direction: column; }
+    .history { margin-top: auto; }
+    #older { align-self: center; margin: 0 0 16px; }
+    .feedback { margin: 10px 21px 0; font-size: 13px; overflow-wrap: anywhere; }
+    .fields { display: grid; gap: 14px; padding: 17px; border-radius: 24px; }
+    .fields input:not([type="checkbox"]) {
+      display: block; width: 100%; padding: 11px 12px; margin-top: 5px;
+      border: 1px solid var(--line); border-radius: 13px; color: var(--ink);
+      background: var(--surface); font: inherit;
+    }
+    input:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    fieldset { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 13px; }
+    #people label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+    .action { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 15px; background: transparent; }
+    .primary { background: var(--outgoing); color: var(--out-ink); }
+    button:disabled { opacity: .7; cursor: default; }
+    .list-actions { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    .help { margin: 14px 5px; font-size: 14px; color: var(--muted); }
+    .message time { white-space: nowrap; }
+    #menu { font-weight: 700; }
+    @media (max-width: 700px) {
+      .stage { display: block; padding: 0; }
+      .intro { display: none; }
+      .phone {
+        height: 100dvh; min-height: 0; border: 0; border-radius: 0;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
+
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <section class="intro" aria-label="Макет приложения КРУГ">
+      <span class="mark" aria-hidden="true"></span>
+      <h1>КРУГ</h1>
+      <p>Семейный чат</p>
+      <div class="themes" role="group" aria-label="Тема оформления">
+        <button type="button" data-set-theme="light" aria-pressed="true">Светлое стекло</button>
+        <button type="button" data-set-theme="dark" aria-pressed="false">Тёмное стекло</button>
+      </div>
+    </section>
+    <section class="phone" aria-label="КРУГ">
+      <header class="glass">
+        <span id="brand" class="round list-icon" aria-hidden="true"><span class="mark"></span></span>
+        <button id="back" class="round back" aria-label="К списку чатов" hidden></button>
+        <div class="identity"><h2 class="list-heading" id="heading">КРУГ</h2><p id="subtitle" hidden></p></div>
+        <button id="menu" class="round" type="button" aria-label="Действия чата" hidden>···</button>
+        <button class="round theme-icon" type="button" aria-label="Сменить тему" title="Сменить тему"></button>
+      </header>
+      <p class="feedback" id="status" role="status" hidden></p>
+      <div class="body">
+        <section class="inbox" id="login">
+          <h3>Вход</h3>
+          <form id="auth" class="fields glass">
+            <label>Телефон или email<input id="loginId" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="+7 999 123-45-67" required></label>
+            <label>Пароль<input id="password" type="password" autocomplete="current-password" required></label>
+            <button type="submit" class="action primary">Войти</button>
+          </form>
+          <p class="help">Для входа нужен аккаунт, созданный владельцем «КРУГА».</p>
+        </section>
+        <section class="inbox" id="setup" hidden>
+          <h3>Как тебя зовут?</h3>
+          <form class="fields glass" id="profileForm">
+            <label>Имя<input id="username" autocomplete="name" maxlength="40" required></label>
+            <button class="action primary">Сохранить</button>
+          </form>
+        </section>
+        <section class="inbox" id="home" hidden>
+          <div class="list-actions">
+            <button id="newChat" class="action glass">＋ Новый чат</button>
+            <button id="logout" class="action">Выйти</button>
+          </div>
+          <nav aria-label="Список чатов"><ul class="chat-list" id="chats"></ul></nav>
+          <p class="help" id="emptyChats" hidden>Здесь появятся твои чаты. Создай семейный чат или попроси добавить тебя.</p>
+        </section>
+        <section class="inbox" id="creator" hidden>
+          <form class="fields glass" id="createForm">
+            <label id="chatNameField">Название чата<input id="chatName" maxlength="100" placeholder="Семья"></label>
+            <label>Найти участника<input id="search" type="search" autocomplete="off" placeholder="По имени"></label>
+            <fieldset><legend>Участники</legend><div id="people"></div></fieldset>
+            <button class="action primary" id="saveChat">Создать чат</button>
+          </form>
+        </section>
+        <section id="conversation" aria-label="Чат" hidden>
+          <div id="messages" class="messages" role="log" tabindex="0" aria-label="Переписка">
+            <button id="older" type="button" class="action glass" hidden>Загрузить предыдущие</button>
+            <div class="history" id="history"></div>
+          </div>
+          <form class="glass composer" id="send">
+            <textarea rows="1" id="content" maxlength="10000" aria-label="Сообщение" placeholder="Сообщение" enterkeyhint="send"></textarea>
+            <button class="round send" type="submit" aria-label="Отправить" disabled><span class="arrow" aria-hidden="true"></span></button>
+          </form>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

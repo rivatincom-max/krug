@@ -1,1 +1,12 @@
-{"name":"КРУГ","short_name":"КРУГ","start_url":"./","scope":"./","display":"standalone","background_color":"#10121b","theme_color":"#10121b","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{
+  "name": "КРУГ",
+  "short_name": "КРУГ",
+  "lang": "ru",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ededed",
+  "theme_color": "#ededed",
+  "icons": [{"src":"icon.png","sizes":"512x512","type":"image/png"}]
+}
